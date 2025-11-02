@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="pt-PT">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DecoRA - Realidade Aumentada para Móveis</title>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+        background: #1a1a1a;
+        color: #fff;
+        overflow: hidden;
+      }
+
+      #canvas {
+        display: block;
+        width: 100%;
+        height: 100vh;
+      }
+
+      .ui-container {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+        z-index: 10;
+      }
+
+      .header {
+        position: absolute;
+        top: 20px;
+        left: 20px;
+        right: 20px;
+        text-align: center;
+        pointer-events: auto;
+      }
+
+      .header h1 {
+        font-size: 24px;
+        font-weight: 600;
+        margin-bottom: 8px;
+      }
+
+      .instruction-text {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        text-align: center;
+        font-size: 16px;
+        color: rgba(255, 255, 255, 0.8);
+        pointer-events: none;
+        max-width: 80%;
+      }
+
+      .controls {
+        position: absolute;
+        bottom: 30px;
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        gap: 12px;
+        pointer-events: auto;
+        flex-wrap: wrap;
+        justify-content: center;
+      }
+
+      button {
+        padding: 12px 24px;
+        border: none;
+        border-radius: 8px;
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.3s ease;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+      }
+
+      #arButton {
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        color: white;
+        box-shadow: 0 4px 15px rgba(102, 126, 234, 0.4);
+      }
+
+      #arButton:hover:not(:disabled) {
+        transform: translateY(-2px);
+        box-shadow: 0 6px 20px rgba(102, 126, 234, 0.6);
+      }
+
+      #arButton:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+
+      #snapshotButton {
+        background: rgba(255, 255, 255, 0.1);
+        color: white;
+        border: 2px solid rgba(255, 255, 255, 0.3);
+        backdrop-filter: blur(10px);
+      }
+
+      #snapshotButton:hover:not(:disabled) {
+        background: rgba(255, 255, 255, 0.2);
+        border-color: rgba(255, 255, 255, 0.5);
+      }
+
+      #snapshotButton:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+
+      #toggleModeButton.active {
+        background: linear-gradient(135deg, #4ade80 0%, #22c55e 100%);
+        box-shadow: 0 4px 15px rgba(74, 222, 128, 0.4);
+      }
+
+      #toggleModeButton.active:hover {
+        box-shadow: 0 6px 20px rgba(74, 222, 128, 0.6);
+      }
+
+      #clearButton {
+        color: white;
+        border: 2px solid rgba(255, 100, 100, 0.5);
+        backdrop-filter: blur(10px);
+      }
+
+      #clearButton:hover {
+        background: rgba(255, 100, 100, 0.5);
+        border-color: rgba(255, 100, 100, 0.8);
+      }
+
+      .status {
+        position: absolute;
+        bottom: 30px;
+        right: 30px;
+        padding: 12px 16px;
+        background: rgba(0, 0, 0, 0.6);
+        border-radius: 8px;
+        font-size: 12px;
+        color: rgba(255, 255, 255, 0.7);
+        backdrop-filter: blur(10px);
+        pointer-events: auto;
+      }
+
+      .status.active {
+        color: #4ade80;
+      }
+
+      .status::before {
+        content: '';
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #ef4444;
+        margin-right: 8px;
+        animation: pulse 2s infinite;
+      }
+
+      .status.active::before {
+        background: #4ade80;
+        animation: none;
+      }
+
+      @keyframes pulse {
+        0%, 100% {
+          opacity: 1;
+        }
+        50% {
+          opacity: 0.5;
+        }
+      }
+
+      .info-panel {
+        position: absolute;
+        top: 100px;
+        left: 20px;
+        background: rgba(0, 0, 0, 0.7);
+        padding: 16px;
+        border-radius: 8px;
+        font-size: 13px;
+        color: rgba(255, 255, 255, 0.8);
+        max-width: 250px;
+        backdrop-filter: blur(10px);
+        pointer-events: auto;
+        display: none;
+      }
+
+      .info-panel.visible {
+        display: block;
+      }
+
+      .info-panel p {
+        margin: 8px 0;
+        line-height: 1.4;
+      }
+
+      .info-panel strong {
+        color: #fff;
+      }
+    </style>
+  </head>
+  <body>
+    <video id="cameraFeed" autoplay playsinline style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; z-index: 1;"></video>
+    <canvas id="canvas" style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 2;"></canvas>
+    
+    <div class="ui-container">
+      <div class="header">
+        <h1>DecoRA</h1>
+        <p style="font-size: 12px; color: rgba(255,255,255,0.6);">Realidade Aumentada para Móveis</p>
+      </div>
+
+      <div class="instruction-text" id="instructionText">
+        Aponte a câmara para o chão para posicionar o móvel
+      </div>
+
+      <div class="info-panel" id="infoPanel">
+        <p><strong>Gestos:</strong></p>
+        <p>• Toque para posicionar o sofá</p>
+        <p>• Duplo toque para rodar</p>
+        <p>• Arraste para mover</p>
+      </div>
+
+      <div class="controls">
+        <button id="startCameraButton">Iniciar Câmara</button>
+        <button id="toggleModeButton" disabled>Modo: Visualização (Arraste para rodar)</button>
+        <button id="snapshotButton" disabled>Tirar Foto</button>
+        <button id="clearButton" disabled style="background: rgba(255, 100, 100, 0.3); border-color: rgba(255, 100, 100, 0.5);">Limpar Tudo</button>
+      </div>
+
+      <div class="status" id="status">
+        <span>Pronto para usar</span>
+      </div>
+
+      <div style="position: absolute; bottom: 30px; left: 30px; background: rgba(0, 0, 0, 0.6); padding: 12px 16px; border-radius: 8px; font-size: 12px; color: rgba(255, 255, 255, 0.7); backdrop-filter: blur(10px);" id="modelCount">
+        Sofás: 0
+      </div>
+    </div>
+
+    <script type="module" src="/src/ar-camera.js"></script>
+  </body>
+</html>
