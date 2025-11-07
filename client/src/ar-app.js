@@ -124,7 +124,7 @@ async function loadModel() {
   try {
     const gltf = await loader.loadAsync('/models/sofa.glb');
     state.model = gltf.scene;
-    
+
     // Configurar sombras
     state.model.traverse((child) => {
       if (child.isMesh) {
@@ -133,12 +133,17 @@ async function loadModel() {
       }
     });
 
-    // Escalar modelo se necessário
+    // Escalar modelo para tamanho real grande (sofá típico: ~2.5m largura)
     const box = new THREE.Box3().setFromObject(state.model);
     const size = box.getSize(new THREE.Vector3());
     const maxDim = Math.max(size.x, size.y, size.z);
-    const scale = 0.5 / maxDim;
+    const scale = 2.5 / maxDim; // Escala maior para melhor visualização
     state.model.scale.multiplyScalar(scale);
+
+    // Rotacionar modelo para vista frontal
+    state.model.rotation.y = Math.PI / 2; // 90 graus para mostrar a frente
+    state.model.rotation.x = Math.PI / 12; // Inclinação suave
+    state.model.rotation.z = 0; // Sem rotação no Z
 
     console.log('Modelo carregado com sucesso');
   } catch (error) {
@@ -176,7 +181,7 @@ async function startAR() {
       onXRFrame(time, frame);
     });
 
-    showStatus('AR Ativo', true);
+    showStatus('AR Ativo - Toque para posicionar sofá', true);
 
     // Event listener para fechar sessão
     state.arSession.addEventListener('end', () => {
@@ -269,7 +274,8 @@ function placeModel() {
     const newModel = state.model.clone();
     newModel.position.copy(state.reticle.position);
     newModel.rotation.copy(state.reticle.rotation);
-    newModel.rotation.x = -Math.PI / 2; // Alinhar com o plano detectado
+    newModel.rotation.x = Math.PI / 12; // Inclinação suave
+    newModel.rotation.y = Math.PI / 2; // 90 graus para vista frontal
 
     // Configurar sombras
     newModel.traverse((child) => {

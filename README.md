@@ -126,7 +126,7 @@ decora-ar/
 │   ├── index.html              # Página principal com UI
 │   ├── public/
 │   │   └── models/
-│   │       └── sofa.glb        # Modelo 3D do sofá
+│   │       └── .gl.glb        # Modelo 3D do sofá
 │   └── src/
 │       ├── ar-camera.js        # Lógica principal (v3.0 com câmara)
 │       ├── ar-app.js           # Versão 1.0 com WebXR

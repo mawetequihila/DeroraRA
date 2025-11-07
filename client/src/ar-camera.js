@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
+console.log('=== AR CAMERA - LOADING ===');
+
 // Estado da aplicação
 const state = {
   scene: null,
@@ -18,21 +20,76 @@ const state = {
   videoStream: null,
   cameraActive: false,
   isDragging: false,
+  mainSofa: null,
 };
 
-// Elementos da UI
-const startCameraButton = document.getElementById('startCameraButton');
-const toggleModeButton = document.getElementById('toggleModeButton');
-const snapshotButton = document.getElementById('snapshotButton');
-const statusElement = document.getElementById('status');
-const instructionText = document.getElementById('instructionText');
-const modelCountElement = document.getElementById('modelCount');
-const clearButton = document.getElementById('clearButton');
+// Elementos da UI - serão inicializados depois
+let startCameraButton, toggleModeButton, snapshotButton, statusElement;
+let instructionText, modelCountElement, clearButton;
+
+// Inicializar elementos da UI
+function initializeElements() {
+  console.log('Inicializando elementos da UI...');
+  startCameraButton = document.getElementById('startCameraButton');
+  toggleModeButton = document.getElementById('toggleModeButton');
+  snapshotButton = document.getElementById('snapshotButton');
+  statusElement = document.getElementById('status');
+  instructionText = document.getElementById('instructionText');
+  modelCountElement = document.getElementById('modelCount');
+  clearButton = document.getElementById('clearButton');
+
+  console.log('Elementos encontrados:', {
+    startCameraButton: !!startCameraButton,
+    toggleModeButton: !!toggleModeButton,
+    statusElement: !!statusElement
+  });
+
+  return !!(startCameraButton && statusElement);
+}
 
 // Inicializar aplicação
 async function init() {
-  // Configurar canvas e Three.js
+  console.log('Iniciando aplicação...');
+
+  // Aguardar elementos estarem disponíveis
+  if (!initializeElements()) {
+    console.error('ERRO: Elementos da UI não encontrados');
+    setTimeout(init, 500);
+    return;
+  }
+
+  try {
+    // Configurar Three.js
+    await setupThreeJS();
+
+    // Carregar modelo 3D
+    await loadModel();
+
+    // Configurar event listeners
+    setupEventListeners();
+
+    // Iniciar loop de renderização
+    animate();
+
+    console.log('Aplicação inicializada com sucesso');
+    showStatus('Pronto! Clique em "Iniciar Câmera" para vista frontal em escala real', true);
+
+  } catch (error) {
+    console.error('Erro na inicialização:', error);
+    showStatus('Erro ao inicializar aplicação: ' + error.message, false);
+  }
+}
+
+// Configurar Three.js
+async function setupThreeJS() {
+  console.log('Configurando Three.js...');
+
   const canvas = document.getElementById('canvas');
+  if (!canvas) {
+    throw new Error('Canvas não encontrado');
+  }
+
+  // Configurar renderer
   state.renderer = new THREE.WebGLRenderer({
     antialias: true,
     alpha: true,
@@ -49,47 +106,46 @@ async function init() {
   state.scene = new THREE.Scene();
   state.scene.background = null;
 
-  // Configurar câmara perspectiva
+  // Configurar câmera para vista frontal ideal
   state.camera = new THREE.PerspectiveCamera(
-    75,
+    60, // Campo de visão otimizado
     window.innerWidth / window.innerHeight,
     0.1,
     1000
   );
-  state.camera.position.set(0, 0, 3);
+  state.camera.position.set(0, 1.8, 3.5); // Vista frontal mais próxima para sofá grande
 
-  // Adicionar iluminação
-  const ambientLight = new THREE.AmbientLight(0xffffff, 1.5);
-  state.scene.add(ambientLight);
-
-  const directionalLight = new THREE.DirectionalLight(0xffffff, 1.2);
-  directionalLight.position.set(5, 10, 7);
-  directionalLight.castShadow = true;
-  directionalLight.shadow.mapSize.width = 2048;
-  directionalLight.shadow.mapSize.height = 2048;
-  state.scene.add(directionalLight);
+  // Configurar iluminação otimizada
+  // Configurar iluminação para vista frontal
+  setupLighting();
 
   // Criar plano de chão invisível para raycast
   createGround();
+}
 
-  // Carregar modelo 3D
-  await loadModel();
+// Configurar iluminação para vista frontal
+function setupLighting() {
+  // Luz ambiente suave
+  const ambientLight = new THREE.AmbientLight(0xffffff, 1.0);
+  state.scene.add(ambientLight);
 
-  // Event listeners
-  startCameraButton.addEventListener('click', startCamera);
-  toggleModeButton.addEventListener('click', togglePlacementMode);
-  snapshotButton.addEventListener('click', takeSnapshot);
-  clearButton.addEventListener('click', clearAllModels);
-  window.addEventListener('resize', onWindowResize);
-  document.addEventListener('click', onCanvasClick, false);
-  document.addEventListener('touchstart', handleTouchStart, false);
-  document.addEventListener('touchmove', handleTouchMove, false);
-  document.addEventListener('touchend', handleTouchEnd, false);
+  // Luz principal frontal para destacar o sofá
+  const frontLight = new THREE.DirectionalLight(0xffffff, 1.5);
+  frontLight.position.set(0, 8, 10);
+  frontLight.castShadow = true;
+  frontLight.shadow.mapSize.width = 2048;
+  frontLight.shadow.mapSize.height = 2048;
+  state.scene.add(frontLight);
 
-  // Iniciar loop de renderização
-  animate();
+  // Luz de preenchimento lateral
+  const fillLight = new THREE.DirectionalLight(0xffffff, 0.4);
+  fillLight.position.set(-5, 5, 3);
+  state.scene.add(fillLight);
 
-  showStatus('Clique em "Iniciar Câmara"', true);
+  // Luz de destaque traseira
+  const backLight = new THREE.DirectionalLight(0xffffff, 0.3);
+  backLight.position.set(2, 4, -5);
+  state.scene.add(backLight);
 }
 
 // Criar plano de chão invisível
@@ -98,52 +154,199 @@ function createGround() {
   const material = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0 });
   state.groundPlane = new THREE.Mesh(geometry, material);
   state.groundPlane.rotation.x = -Math.PI / 2;
-  state.groundPlane.position.y = -1;
+  state.groundPlane.position.y = -0.5;
   state.groundPlane.userData.isGround = true;
   state.scene.add(state.groundPlane);
 }
 
-// Iniciar câmara
+// Configurar event listeners
+function setupEventListeners() {
+  console.log('Configurando event listeners...');
+
+  // Botão principal da câmera
+  startCameraButton.addEventListener('click', handleCameraButtonClick);
+
+  // Outros controles
+  if (toggleModeButton) {
+    toggleModeButton.addEventListener('click', togglePlacementMode);
+  }
+  if (snapshotButton) {
+    snapshotButton.addEventListener('click', takeSnapshot);
+  }
+  if (clearButton) {
+    clearButton.addEventListener('click', clearAllModels);
+  }
+
+  // Eventos globais
+  window.addEventListener('resize', onWindowResize);
+  document.addEventListener('click', onCanvasClick, false);
+  document.addEventListener('touchstart', handleTouchStart, false);
+  document.addEventListener('touchmove', handleTouchMove, false);
+  document.addEventListener('touchend', handleTouchEnd, false);
+
+  console.log('Event listeners configurados');
+}
+
+// Handler para o botão da câmera
+function handleCameraButtonClick(e) {
+  console.log('=== BOTÃO DA CÂMERA CLICADO ===');
+  e.preventDefault();
+  e.stopPropagation();
+
+  if (state.cameraActive) {
+    console.log('Câmera já está ativa');
+    return;
+  }
+
+  // Desabilitar botão temporariamente
+  startCameraButton.disabled = true;
+  startCameraButton.textContent = 'Iniciando...';
+  showStatus('Preparando câmera...', true);
+
+  // Iniciar câmera
+  startCamera()
+    .then(() => {
+      console.log('Câmera iniciada com sucesso');
+    })
+    .catch(error => {
+      console.error('Erro ao iniciar câmera:', error);
+      startCameraButton.disabled = false;
+      startCameraButton.textContent = 'Tentar Novamente';
+      showStatus('Erro: ' + error.message, false);
+    });
+}
+
+// Iniciar câmera
 async function startCamera() {
+  console.log('=== INICIANDO CÂMERA ===');
+
   try {
-    // Pedir acesso à câmara
+    // Verificar suporte
+    if (!navigator.mediaDevices?.getUserMedia) {
+      throw new Error('Câmera não suportada neste navegador');
+    }
+
+    showStatus('Solicitando acesso à câmera...', true);
+
+    // Configuração de vídeo
     const constraints = {
       video: {
-        facingMode: 'environment',
+        facingMode: 'environment', // Câmera traseira preferida
         width: { ideal: 1280 },
-        height: { ideal: 720 },
+        height: { ideal: 720 }
       },
-      audio: false,
+      audio: false
     };
 
-    state.videoStream = await navigator.mediaDevices.getUserMedia(constraints);
-    state.cameraActive = true;
+    // Tentar obter stream
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia(constraints);
+    } catch (envError) {
+      console.log('Câmera traseira falhou, tentando qualquer câmera:', envError);
+      // Fallback para qualquer câmera
+      const fallbackConstraints = {
+        video: { width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false
+      };
+      stream = await navigator.mediaDevices.getUserMedia(fallbackConstraints);
+    }
 
-    // Obter elemento de vídeo
+    console.log('Stream da câmera obtido');
+
+    // Configurar elemento de vídeo
     const videoElement = document.getElementById('cameraFeed');
-    videoElement.srcObject = state.videoStream;
-    videoElement.play();
+    if (!videoElement) {
+      throw new Error('Elemento de vídeo não encontrado');
+    }
 
-    // Atualizar UI
-    startCameraButton.textContent = 'Câmara Ativa';
-    startCameraButton.disabled = true;
-    toggleModeButton.disabled = false;
-    snapshotButton.disabled = false;
-    clearButton.disabled = false;
-    instructionText.style.display = 'block';
+    videoElement.srcObject = stream;
 
-    showStatus('Câmara Ativa - Modo Visualização', true);
-    updateModelCount();
+    // Aguardar o vídeo carregar e iniciar reprodução
+    await new Promise((resolve, reject) => {
+      videoElement.onloadedmetadata = async () => {
+        try {
+          await videoElement.play();
+          resolve();
+        } catch (playError) {
+          console.log('Erro na reprodução, tentando com muted:', playError);
+          videoElement.muted = true;
+          try {
+            await videoElement.play();
+            resolve();
+          } catch (mutedError) {
+            reject(mutedError);
+          }
+        }
+      };
+      videoElement.onerror = reject;
+    });
+
+    // Marcar como ativo
+    state.cameraActive = true;
+    state.videoStream = stream;
+
+    // Atualizar interface
+    updateCameraUI();
+
+    console.log('=== CÂMERA INICIADA COM SUCESSO ===');
+
   } catch (error) {
-    console.error('Erro ao aceder à câmara:', error);
-    showStatus('Erro ao aceder à câmara. Verifique as permissões.', false);
+    console.error('=== ERRO AO INICIAR CÂMERA ===', error);
+
+    let message = 'Erro: ';
+    switch (error.name) {
+      case 'NotAllowedError':
+        message += 'Permissão negada para acessar a câmera';
+        break;
+      case 'NotFoundError':
+        message += 'Nenhuma câmera encontrada no dispositivo';
+        break;
+      case 'NotSupportedError':
+        message += 'Câmera não suportada neste navegador';
+        break;
+      default:
+        message += error.message || 'Erro desconhecido';
+    }
+
+    throw new Error(message);
   }
+}
+
+// Atualizar interface quando câmera estiver ativa
+function updateCameraUI() {
+  startCameraButton.textContent = 'Câmera Ativa ✓';
+  startCameraButton.disabled = true;
+
+  if (toggleModeButton) {
+    toggleModeButton.disabled = false;
+    toggleModeButton.textContent = 'Modo: Visualização (Clique para alternar)';
+  }
+  if (snapshotButton) snapshotButton.disabled = false;
+  if (clearButton) clearButton.disabled = false;
+  if (instructionText) {
+    instructionText.style.display = 'block';
+    instructionText.textContent = 'Alterne para modo posicionamento para colocar o sofá';
+  }
+
+  showStatus('Câmera ativa - Modo visualização', true);
+  updateModelCount();
 }
 
 // Carregar modelo 3D
 async function loadModel() {
+  console.log('Carregando modelo 3D...');
+
   const loader = new GLTFLoader();
+
   try {
+    // Verificar se arquivo existe
+    const response = await fetch('/models/sofa.glb');
+    if (!response.ok) {
+      throw new Error(`Modelo não encontrado (${response.status})`);
+    }
+
+    // Carregar modelo
     const gltf = await loader.loadAsync('/models/sofa.glb');
     state.model = gltf.scene;
 
@@ -155,17 +358,38 @@ async function loadModel() {
       }
     });
 
-    // Escalar modelo
+    // Ajustar escala para tamanho real grande (aproximadamente 2.5m de largura)
     const box = new THREE.Box3().setFromObject(state.model);
     const size = box.getSize(new THREE.Vector3());
     const maxDim = Math.max(size.x, size.y, size.z);
-    const scale = 1.2 / maxDim;
+    const scale = 2.5 / maxDim; // Escala maior para melhor visualização
     state.model.scale.multiplyScalar(scale);
 
-    console.log('Modelo carregado com sucesso');
+    // Posicionar para vista frontal
+    state.model.rotation.y = Math.PI / 2; // 90 graus para testar vista frontal
+    state.model.rotation.x = Math.PI / 12; // Inclinação suave
+    state.model.rotation.z = 0; // Sem rotação no Z
+
+    // Centralizar modelo
+    const centerBox = new THREE.Box3().setFromObject(state.model);
+    const center = centerBox.getCenter(new THREE.Vector3());
+    state.model.position.sub(center);
+    state.model.position.y = 0;
+
+    console.log('Modelo carregado e configurado com sucesso');
+
   } catch (error) {
     console.error('Erro ao carregar modelo:', error);
-    showStatus('Erro ao carregar modelo 3D', false);
+
+    // Criar modelo substituto simples
+    console.log('Criando modelo substituto...');
+    const geometry = new THREE.BoxGeometry(4, 4, 1);
+    const material = new THREE.MeshLambertMaterial({ color: 0x8B4513 });
+    state.model = new THREE.Mesh(geometry, material);
+    state.model.castShadow = true;
+    state.model.receiveShadow = true;
+
+    showStatus('Usando modelo substituto (erro no carregamento)', false);
   }
 }
 
@@ -178,30 +402,31 @@ function togglePlacementMode() {
   if (state.isPlacementMode) {
     toggleModeButton.textContent = 'Modo: Posicionamento (Toque para colocar)';
     toggleModeButton.classList.add('active');
-    instructionText.textContent = 'Toque na tela para posicionar o sofá';
+    if (instructionText) {
+      instructionText.textContent = 'Toque na tela para posicionar o sofá em escala real';
+    }
   } else {
-    toggleModeButton.textContent = 'Modo: Visualização (Arraste para rodar)';
+    toggleModeButton.textContent = 'Modo: Visualização (Arraste para rotar)';
     toggleModeButton.classList.remove('active');
-    instructionText.textContent = 'Arraste para rodar, duplo toque para girar sofá';
+    if (instructionText) {
+      instructionText.textContent = 'Arraste para rotar vista, duplo toque para girar sofá';
+    }
   }
 
-  showStatus(state.isPlacementMode ? 'Modo Posicionamento' : 'Modo Visualização', true);
+  showStatus(state.isPlacementMode ? 'Modo Posicionamento - Clique para colocar' : 'Modo Visualização', true);
 }
 
 // Lidar com clique no canvas
 function onCanvasClick(event) {
   if (!state.isPlacementMode || !state.model || !state.cameraActive) return;
 
-  // Calcular posição do mouse em coordenadas normalizadas
   const rect = state.renderer.domElement.getBoundingClientRect();
   state.mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
   state.mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
 
-  // Fazer raycast
   state.raycaster.setFromCamera(state.mouse, state.camera);
   const intersects = state.raycaster.intersectObjects(state.scene.children);
 
-  // Procurar intersecção com o plano de chão
   for (let i = 0; i < intersects.length; i++) {
     if (intersects[i].object.userData.isGround) {
       placeModel(intersects[i].point);
@@ -217,9 +442,11 @@ function placeModel(position) {
   try {
     const newModel = state.model.clone();
     newModel.position.copy(position);
-    newModel.position.y = -0.8;
+    newModel.position.y = -0.5;
+    newModel.rotation.y = Math.PI / 2; // Manter rotação atual
+    newModel.rotation.x = Math.PI / 12; // Inclinação suave
+    newModel.rotation.z = 0; // Sem rotação no Z
 
-    // Configurar sombras
     newModel.traverse((child) => {
       if (child.isMesh) {
         child.castShadow = true;
@@ -231,9 +458,9 @@ function placeModel(position) {
     state.placedModels.push(newModel);
     state.selectedModel = newModel;
 
-    showStatus(`Sofá ${state.placedModels.length} posicionado`, true);
+    showStatus(`Sofá ${state.placedModels.length} posicionado (escala real)`, true);
     updateModelCount();
-    console.log(`Modelo posicionado em (${position.x.toFixed(2)}, ${position.z.toFixed(2)})`);
+    console.log(`Sofá posicionado em escala real`);
   } catch (error) {
     console.error('Erro ao posicionar modelo:', error);
     showStatus('Erro ao posicionar modelo', false);
@@ -247,12 +474,10 @@ function handleTouchStart(event) {
   const now = Date.now();
   const touch = event.touches[0];
 
-  // Verificar duplo toque
+  // Detectar duplo toque
   if (now - state.lastTapTime < 300) {
-    if (
-      Math.abs(touch.clientX - state.lastTapPosition.x) < 50 &&
-      Math.abs(touch.clientY - state.lastTapPosition.y) < 50
-    ) {
+    if (Math.abs(touch.clientX - state.lastTapPosition.x) < 50 &&
+        Math.abs(touch.clientY - state.lastTapPosition.y) < 50) {
       handleDoubleTap();
     }
   }
@@ -265,19 +490,28 @@ function handleTouchStart(event) {
 function handleTouchMove(event) {
   if (!state.cameraActive || !state.isDragging || state.isPlacementMode) return;
 
-  // Rodar câmara com arraste
+  // Rotação limitada da câmera para manter vista frontal do sofá
   const touch = event.touches[0];
   const deltaX = touch.clientX - state.lastTapPosition.x;
   const deltaY = touch.clientY - state.lastTapPosition.y;
 
-  // Rotacionar câmara ao redor do objeto
   const rotationSpeed = 0.005;
-  state.camera.position.applyAxisAngle(new THREE.Vector3(0, 1, 0), deltaX * rotationSpeed);
-  state.camera.position.applyAxisAngle(
-    new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(state.camera.position.z, state.camera.position.x)),
-    deltaY * rotationSpeed
-  );
-  state.camera.lookAt(0, 0, 0);
+  const radius = state.camera.position.distanceTo(new THREE.Vector3(0, 0, 0));
+
+  // Limitar rotação horizontal (±45° para manter vista frontal)
+  const currentAngle = Math.atan2(state.camera.position.x, state.camera.position.z);
+  const newAngleY = currentAngle - deltaX * rotationSpeed;
+  const maxAngle = Math.PI / 4; // 45 graus
+  const clampedAngleY = Math.max(-maxAngle, Math.min(maxAngle, newAngleY));
+
+  // Atualizar posição da câmera
+  state.camera.position.x = Math.sin(clampedAngleY) * radius;
+  state.camera.position.z = Math.cos(clampedAngleY) * radius;
+
+  // Ajuste vertical limitado
+  state.camera.position.y = Math.max(1.0, Math.min(2.5, state.camera.position.y - deltaY * rotationSpeed * 3));
+
+  state.camera.lookAt(0, 0.3, 0); // Focar no centro do sofá
 
   state.lastTapPosition = { x: touch.clientX, y: touch.clientY };
 }
@@ -285,7 +519,7 @@ function handleTouchMove(event) {
 function handleTouchEnd(event) {
   state.isDragging = false;
 
-  // Lidar com toque para posicionamento
+  // Posicionamento por toque
   if (state.isPlacementMode && event.changedTouches.length > 0) {
     const touch = event.changedTouches[0];
     const rect = state.renderer.domElement.getBoundingClientRect();
@@ -313,6 +547,7 @@ function handleDoubleTap() {
   let rotationAngle = 0;
   const rotationDuration = 2000;
   const startTime = Date.now();
+  const startRotationY = state.selectedModel ? state.selectedModel.rotation.y : 0;
 
   const rotationInterval = setInterval(() => {
     const elapsed = Date.now() - startTime;
@@ -320,16 +555,21 @@ function handleDoubleTap() {
 
     if (progress >= 1) {
       clearInterval(rotationInterval);
+      // Voltar à posição frontal
+      if (state.selectedModel) {
+        state.selectedModel.rotation.y = Math.PI / 2;
+      }
+      showStatus('Sofá em vista frontal', true);
       return;
     }
 
     if (state.selectedModel) {
       rotationAngle = progress * Math.PI * 2;
-      state.selectedModel.rotation.y = rotationAngle;
+      state.selectedModel.rotation.y = startRotationY + rotationAngle;
     }
   }, 16);
 
-  showStatus('Rodando sofá...', true);
+  showStatus('Girando sofá 360°...', true);
 }
 
 // Tirar foto
@@ -346,7 +586,6 @@ function takeSnapshot() {
     link.click();
 
     showStatus('Foto salva!', true);
-    console.log('Foto tirada com sucesso');
   } catch (error) {
     console.error('Erro ao tirar foto:', error);
     showStatus('Erro ao tirar foto', false);
@@ -360,6 +599,7 @@ function clearAllModels() {
   });
   state.placedModels = [];
   state.selectedModel = null;
+  state.mainSofa = null;
   updateModelCount();
   showStatus('Todos os sofás removidos', true);
 }
@@ -373,6 +613,8 @@ function updateModelCount() {
 
 // Atualizar status
 function showStatus(message, isActive) {
+  if (!statusElement) return;
+
   statusElement.textContent = message;
   if (isActive) {
     statusElement.classList.add('active');
@@ -381,7 +623,7 @@ function showStatus(message, isActive) {
   }
 }
 
-// Lidar com redimensionamento da janela
+// Redimensionamento da janela
 function onWindowResize() {
   if (state.camera && state.renderer) {
     state.camera.aspect = window.innerWidth / window.innerHeight;
@@ -393,17 +635,24 @@ function onWindowResize() {
 // Loop de renderização
 function animate() {
   requestAnimationFrame(animate);
-
-  // Renderizar cena
-  state.renderer.render(state.scene, state.camera);
+  if (state.renderer && state.scene && state.camera) {
+    state.renderer.render(state.scene, state.camera);
+  }
 }
 
-// Parar câmara ao sair
+// Cleanup ao sair
 window.addEventListener('beforeunload', () => {
   if (state.videoStream) {
     state.videoStream.getTracks().forEach((track) => track.stop());
   }
 });
 
-// Iniciar aplicação
-init();
+// Inicializar quando DOM estiver pronto
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', init);
+} else {
+  // DOM já carregado, aguardar um pouco e inicializar
+  setTimeout(init, 100);
+}
+
+console.log('=== AR CAMERA SCRIPT LOADED ===');

@@ -146,7 +146,7 @@ async function loadModel() {
     const box = new THREE.Box3().setFromObject(state.model);
     const size = box.getSize(new THREE.Vector3());
     const maxDim = Math.max(size.x, size.y, size.z);
-    const scale = 1.5 / maxDim;
+    const scale = 3.5 / maxDim;
     state.model.scale.multiplyScalar(scale);
 
     console.log('Modelo carregado com sucesso');
